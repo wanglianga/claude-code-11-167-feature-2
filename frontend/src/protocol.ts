@@ -138,6 +138,7 @@ export const ROLE_LABEL: Record<string, string> = {
   legal: '法务',
   approver: '业务批准人',
   counterparty: '对方模拟账号',
+  counsel: '外部顾问',
 }
 
 export const RISK_LABEL: Record<string, string> = { high: '高风险', medium: '中风险', low: '低风险' }

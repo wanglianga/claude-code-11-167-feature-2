@@ -74,9 +74,12 @@ cd frontend
 | 法务 | `legal` | `demo1234` | 李慎言 · 法务部 | 记录**内部私域**风险与修改意见、出具法务结论；不可见/不进入外部文书 |
 | 业务批准人 | `approver` | `demo1234` | 赵宏图 · 工程管理中心 | 批准/要求修改（批准绑定工作代次+内容哈希）、确认定稿 |
 | 对方模拟账号 | `counterparty` | `demo1234` | 陈慕白 · 宏基建设集团（本地收件模拟端） | 查看来件、回读核验、原子应用整稿/变更包、构建回稿、接受/拒绝、清除基线/请求补整稿、还原接受稿 |
+| 外部顾问（指定接收） | `counsel` | `demo1234` | 沈砚秋 · 明衡律师事务所（受限合同外审·本地模拟） | 仅可见法务指定给自己的别名外审文书；导入实际审阅文件并回读、锚定外部条号/摘要提交意见、查看本人回件状态；无任何合同写权限 |
+| 外部顾问（未被指定） | `counsel2` | `demo1234` | 顾清言 · 衡达律师事务所（受限外审·本地模拟） | 同顾问角色；未被授权指定时访问任何外审文书均 403，用于验证接收人隔离 |
 
-登录页提供四张角色卡片，点击即可一键登录；前端把 `account_id` 存于 localStorage 并以
-`X-Account-Id` 请求头标识会话（纯本地模拟，无真实鉴权体系）。
+登录页提供六张角色卡片（含两位外部顾问），点击即可一键登录；前端把 `account_id` 存于 localStorage 并以
+`X-Account-Id` 请求头标识会话（纯本地模拟，无真实鉴权体系）。外部顾问登录后首页自动进入「受限合同外审」顾问工作台，
+且被内部页面的角色拦截引导到 `/ext`。
 
 **建议人工走查路径**：用 `officer` 打开种子合同《宏基建设产业园一期工程施工合同（协商稿）》
 （8 条示范条款，含“违约期限 ↔ 交付日定义”联动与一条预置法务备注）→ 提交审核 →
@@ -84,6 +87,17 @@ cd frontend
 换 `counterparty` 进入「对方收件模拟端」应用、查看差异、发起回稿或接受 →
 双方接受同一哈希稿 → `approver/officer` 在「定稿预览」确认定稿并还原历史接受。
 也可直接进入顶部「演示与自检」页一键复现全部规定场景。
+
+**受限合同外审建议走查路径**：用 `legal` 登录进入顶部「受限合同外审」→
+查看样例《华晟建设产业园二期工程付款与验收专项施工合同》（10 条，法务仅授权原 2/4/8/10 条，
+原 8 引用原 5 定义且挂批准摘要 `SUM-FLOOR-01`）与已出具的 `ER-2026-0001`（别名映射：外部第 1/2/3/4 条
+= 原第 2/4/8/10 条，外部第 3 条即原 8）→ 点「预览/映射」查看实际导出正文、私有映射与字节扫描 →
+换 `counsel` 登录，导入送达文件/下载 JSON·TXT·DOCX，对外部第 3 条、第 1 条先后提交两条意见
+（可用「引用整条」保证片段核验），并试一次「越权锚定外部第 5 条 / 绕过别名声称原第 3 条」（应被 422 拒绝）→
+换回 `officer` 在「顾问意见与采用」打开意见，查看映射还原与金额漂移对照，填写取舍并把候选应用到工作稿 →
+回 `legal` 新建第二范围授权（增补原第 6 条发票税务）并出具 `ER-2026-0002`（新映射 M2：外部第 3 条=原 6）→
+以 `counsel` 对旧文书迟回「外部第 3 条」（仍按 M1 还原到原 8）→ `legal` 撤销主授权，验证撤权闸门与披露保留 →
+在「规定场景与报告」点「一键运行外审全流程演示」复现全部 10 阶段 70 项检查与对应矩阵。
 
 ---
 
@@ -169,6 +183,75 @@ cd frontend
 - `Final`：双方接受卡片、就绪/定稿横幅、权威完整合同渲染、全部历史接受与一键还原。
 - `Demo`：一键运行 64 项后端检查、双路计量卡片、八场景逐项检查明细与演示合同跳转、单场景执行。
 
+### 8. 受限合同外审：别名编排成稿协议（`app/extreview.py` + `app/ext_service.py` + `pages/ExtReview.tsx`）
+
+业务只请外部顾问审付款与验收；未授权的底价条款不得藏在 Word 批注或 JSON 字段里一起发出，
+顾问回来说「第 3 条」也不能直接改原合同第 3 条。本系统在既有平台上新增一条**独立的受限外审轨道**
+（独立数据表 `ext_*`、独立文书号与映射、独立顾问角色 `counsel`，不连接真实邮箱或律师服务）。
+
+**编排决策（开发者选定，唯一成稿协议）**：题目给出两种条号编排——
+① 原号模式（保留原稳定条号、未授权位置放中性占位，回件易回原号但会暴露“共 10 条、6 个未给位置与相对结构”，
+且错误信息/占位提示有写出秘密标题的风险）；② **别名模式（本实现选定）**：只把获准条款按外部顺序编连续号
+（外部第一条…第 N 条），条款内引用与批准摘要别名一致改写，最少披露隐藏结构；代价是每次出具必须保存
+**本次独立私有映射**，回件严格按该映射还原、不按当前位置套改。系统只生成别名规范文书
+（`cc-ext-review-alias/1.0`），界面不提供模式切换按钮，也不把选择当默认选项；原号/占位模式仅在设计对照中说明。
+
+样例合同固定 10 条（`ct_ext_review_demo`，`CT-EXT-2026-017`），法务样例授权仅原 **2、4、8、10** 可读；
+原 8（`ec08`《结算付款与验收挂钩》）引用原 5（`ec05`《价格术语与受控底价定义》，含秘密变量
+`ext_floor_amount=8,600,000元` 与 CANARY 标记），法务批准必要摘要 `SUM-FLOOR-01` 闭合。
+主文书 `ER-2026-0001` 的私有映射 M1 为：外部 1→原2(`ec02`)、外部 2→原4(`ec04`)、
+**外部 3→原8(`ec08`)**、外部 4→原10(`ec10`)；正文中原引用同步改写为「第1条《付款条件与进度款》」
+「第2条《竣工验收程序》」与摘要别名《定义摘要一…》，并剥除条款自带的原条号前缀（如「8.1」），
+避免正文首 token 泄露原位置。
+
+全链路贯通且每环都有真实执行与核验：
+
+1. **申请授权**：法务指定接收顾问（`counsel`/`counsel2`）、审阅用途、可提意见范围
+   （付款节点/验收程序/结算衔接/发票税务/附则五类）、有效期（默认 14 天），并对 10 条逐条决定
+   批准/不授权、为引用秘密定义的条款挂载批准摘要；授权落 `ext_authorizations`/`ext_auth_clauses`。
+2. **真实裁剪**：投影只取获准条款文本与法务允许的变量值；未授权正文、秘密变量值、内部法务备注、
+   Word 元数据/批注、JSON 隐藏字段、附件索引、编辑历史组成的「源头风险面」（`ext_source_bundles`）
+   在投影阶段就不被读取入产物。导出三种**真实文件**：JSON 规范件（带可见核心 sha256）、渲染 TXT、
+   用 stdlib zipfile 生成的最小合法 DOCX（仅安全核心属性，无批注/自定义属性）。界面黑块遮挡不作为脱敏手段。
+3. **引用检查**：别名节点图做未解析/循环检测（`E_SUMMARY_CYCLE`/`E_ALIAS_UNRESOLVED`/`E_REF_NO_SUMMARY`）；
+   摘要链循环或不足以理解时，依赖该链的获准条款改列**待补授权**并从出具件剔除，绝不猜隐藏含义、
+   不偷带整段原文。演示中 `SUM-CYC-A↔SUM-CYC-B` 环与断链摘要均被实测拦截。
+4. **文件回读**：出具前对产物做 `readback_artifact`（哈希一致、外部号连续、无残留 `⟦r/⟦v/⟦x⟧` 标记）；
+   顾问端可「导入平台送达文件」或选择本地下载的 JSON 上传（重新解析+协议标识+哈希+归属核验）。
+5. **顾问意见与映射还原**：意见必须锚定本件外部条号/摘要别名并附与出具文本一致的引用片段；
+   服务端按**该文书自己的映射**还原到原稳定条款（两次 canonical 意见各还原核验一次）。
+   越界外部号 → `422 EXT_ANCHOR_UNKNOWN`；绕过别名直接声称 `original_no/target_clause_id`
+   → `422 EXT_ALIAS_BYPASS`；错引 → `EXT_QUOTE_MISMATCH`；非指定顾问 → `403 EXT_NOT_DESIGNATED`；
+   顾问调用既有条款 PATCH → `403 FORBIDDEN_ROLE`（顾问从未有合同写接口）。
+6. **变范围与迟回**：再次批准别的范围（样例第二范围增补原 6 发票税务）必须生成**新授权号
+   `AUTH-EXT-2026-0002` 与新文书号 `ER-2026-0002`、新映射 M2**（外部 3→原6 `ec06`、外部 4→原8）；
+   旧顾问回件永远归旧文书。于是同一「外部第 3 条」在 M1/M2 分别指向原 8/原 6，而正式合同当前
+   原第 3 条是未授权的 `ec03`——三方同号不同合同，迟回意见按 `doc_seq`（非秒级时间戳）判定
+   `late_after_scope` 并仍按 M1 还原到原 8，不按当前位置套改。
+7. **原文漂移与内部采用**：外审期间经办把原 2 第一期进度款金额 3,000,000→3,200,000；
+   内部对照按「出具时可见文本 vs 当前原文按同一映射重投影」做字符级 diff，回件保留原意见与原引用、
+   并列差异；经办在意见弹窗中做采纳/修改采纳/不采纳并填写**原条款标记命名空间内的完整候选文本**，
+   经既有 `update_clause` 闸门（经办权限 + work_revision 递增 + facts 留痕）才写入工作稿；
+   顾问侧没有任何直接覆盖正式合同的路径。
+8. **撤权**：法务撤销授权即置其全部文书 `revoked`：停止新领取/下载/导入与新意见提交（`409 EXT_DOC_REVOKED`）；
+   撤销前已合法下载/导入的副本，其**实际披露清单**（可见片段、字符数、扫描结果、说明）仍可查，
+   系统不删除已发出文件、不承诺收回副本；旧意见、映射与事件全部保留；另一范围的 `ER-2026-0002` 不受影响。
+   别名模式的错误信息/占位提示也不写出任何秘密标题。
+9. **隐私核验口径**：对每份文书的 JSON 规范串、TXT、DOCX 原始字节与抽取文本、全部顾问回件
+   共 13 个产物面跑秘密目录扫描（8 个 CANARY + 底价数值两种写法 + 秘密短语 + 两个未授权条款真实标题），
+   结果**零命中**；同时对源头风险面+全部原条款+内部备注做阴性对照，确认目录能命中全部 11 类秘密
+   （扫描有效而非空扫）；顾问账号 overview/详情响应另做塑形扫描且不含 `original_clause_id/mapping` 等私有字段。
+   **文件哈希只证明完整性，不作为隐私证明。**
+
+交付页面 `ExtReview.tsx`（导航「受限合同外审」，路由 `/ext`）按角色自适应：
+- 法务/经办/批准人：授权与逐条矩阵+摘要批准+引用检查结果、文书列表与「预览/映射/扫描」四标签弹窗、
+  三格式下载、意见还原对照弹窗（漂移 diff + 取舍 + 候选应用 + 跳转编辑器）、撤权弹窗、事实时间线、
+  「规定场景与报告」一键演示（70 项检查 + 5 项附加检查、10 阶段、5 行一一对应矩阵、13 产物面扫描明细）。
+- 顾问：指定文书卡片、撤销披露态、导入/上传/下载、别名文书阅读、锚点意见表单（含「引用整条」）、
+  本人回件状态、越权试改自检按钮。
+
+后端自检：`python -m app.ext_verifier`（75/75）；HTTP 端到端：`scripts/verify_ext_review.py`（64/64）。
+
 ---
 
 ## 四、验证方式与**实际执行结果**
@@ -197,15 +280,46 @@ cd frontend
 
 3. **前端工程**
    ```bash
-   cd frontend && npm run typecheck   # tsc --noEmit，退出码 0
-   cd frontend && npm run build       # vite build 成功：index.js ~272 kB(gzip 88 kB)，CSS ~22.6 kB
+   cd frontend && npm run typecheck   # tsc --noEmit，退出码 0（含新增 ExtReview.tsx）
+   cd frontend && npm run build       # vite build 成功：index.js 322.25 kB(gzip 104.61 kB)，CSS 33.16 kB(gzip 7.25 kB)
    ```
-   构建产物由 FastAPI 托管并经 curl 验证 `/`、深链 `/contract/<id>/edit`（SPA 回退 200）、
-   `/assets/index-*.js`（200）可访问。
+   构建产物由 FastAPI 托管并经 curl 验证 `/`（返回新 bundle）、深链 `/ext` 与 `/contract/<id>/edit`
+   （SPA 回退 200）、`/assets/index-*.js`（200，344,779 字节）可访问，bundle 中包含「受限合同外审」页面。
 
 4. **后端编译**：`python -m compileall backend/app` 通过；Docker Compose 配置为标准 v3 兼容语法
    （本评测容器内无 docker 二进制，未在本机执行 `docker compose build`；Dockerfile 按
-   Node 22 Alpine + Python 3.12 Slim 多阶段编写，依赖源已按环境约束配置镜像）。
+   Node 22 Alpine + Python 3.12 Slim 多阶段编写，依赖源已按环境约束配置镜像，`.dockerignore`
+   忽略宿主 `frontend/dist` 但构建阶段在镜像内重新 build 并 `COPY --from=web`）。
+
+5. **受限外审进程内电池（本轮新增，最终代码实际执行）**
+   ```bash
+   cd backend && .venv/bin/python -m app.ext_verifier
+   # 结果：overall_ok=True，75/75 checks 通过（ext_demo 70 项 + DOCX/事实表/种子 5 项附加），退出码 0
+   ```
+   10 个阶段全部 PASS：种子与 M1 映射、顾问导入与三格式下载、越权/绕过/跨顾问/写权限拦截（8 个拒绝）、
+   金额漂移、第二范围 M2、迟回按 M1 还原、取舍应用、循环/断链摘要、撤权闸门与披露保留、
+   13 个产物面字节扫描零命中+源头阴性对照、5 行一一对应矩阵与还原计数（ER-0001=3、ER-0002=2）。
+   原始报告可由 `POST /api/ext-review/verify` 查看（页面「运行外审自检电池」同一入口）；
+   纯叙事编排入口为 `POST /api/ext-review/demo/run`（70/70）。
+
+6. **受限外审 HTTP 端到端（对运行中的 uvicorn，含真实登录与外部顾问视角）**
+   ```bash
+   # 先启动后端（或 bash scripts/start_local.sh），再：
+   /opt/python-3.12/bin/python3 scripts/verify_ext_review.py http://127.0.0.1:8000
+   # 结果：64/64 PASS，HTTP_EXT_REVIEW_ALL_PASS，退出码 0
+   ```
+   含四账号登录、`/api/ext-review/verify` 75/75、重置样例、法务内部风险面可见性对照、
+   顾问 overview/产物/三种下载的秘密扫描与映射字段检查、两条意见还原、三类越权 4xx、
+   第二授权/ER-0002/M2 映射、迟回 M1 还原、经办取舍与候选应用、撤权 409 与披露保留、
+   新范围隔离、SPA 托管。
+
+7. **基线 HTTP 回归（在加入外审子系统后的最终代码与已构建 dist 上复跑）**
+   ```bash
+   /opt/python-3.12/bin/python3 scripts/verify_http.py http://127.0.0.1:8000
+   # 结果：26/26 PASS，HTTP_VERIFY_ALL_PASS，退出码 0（含 SPA 与构建资源托管检查）
+   ```
+   基线 `app/verifier.py` 64 项电池与八场景未改动；`reset_demo_data` 已级联清理 `ext_*` 表与外审文件目录，
+   两套自检互不污染（外审脚本自行 `/demo/reset` 重建 `ct_ext_review_demo`）。
 
 > 说明：当前工作区 `data/platform.db` 保留了一次完整自检后的数据库（含干净种子示范合同
 > `CT-2026-001` 与各演示场景合同）；在「演示与自检」页运行全部自检会重置并重建带
@@ -222,23 +336,29 @@ cd frontend
 ├── .dockerignore / .gitignore
 ├── README.md
 ├── scripts/
-│   ├── start_local.sh         # 本地一键启动（venv+npm+build+uvicorn）
-│   └── verify_http.py         # HTTP 端到端验证（stdlib，零额外依赖）
-├── data/                      # SQLite 事实库（运行时生成，compose 卷挂载）
+│   ├── start_local.sh         # 本地一键启动（venv+npm+typecheck+build+uvicorn）
+│   ├── verify_http.py         # 基线 HTTP 端到端验证（stdlib，26 项）
+│   └── verify_ext_review.py   # 受限外审 HTTP 端到端验证（stdlib，64 项）
+├── data/                      # SQLite 事实库（运行时生成，compose 卷挂载）；data/ext_files 存外审 DOCX/TXT
 ├── backend/
 │   ├── requirements.txt       # fastapi / uvicorn[standard] / pydantic
 │   └── app/
-│       ├── main.py            # FastAPI 路由、异常处理、SPA 托管、/docs
-│       ├── db.py              # SQLite schema、连接、账号与种子
-│       ├── protocol.py        # 协议引擎：标记/校验/渲染/diff/包生成/原子应用/三方合并/规模语料
-│       ├── services.py        # 业务状态机、权限闸门、事务、角色塑形、接受/定稿
-│       └── verifier.py        # 64 项自检电池（8 场景 + 双路计量）
+│       ├── main.py            # FastAPI 路由、异常处理、SPA 托管、/docs、启动种子
+│       ├── db.py              # SQLite schema（含 ext_* 七表）、连接、六个账号与种子
+│       ├── protocol.py        # 协商协议引擎：标记/校验/渲染/diff/包生成/原子应用/三方合并/规模语料
+│       ├── services.py        # 协商业务状态机、权限闸门、事务、角色塑形、接受/定稿、演示数据重置
+│       ├── verifier.py        # 协商轨道 64 项自检电池（8 场景 + 双路计量）
+│       ├── extreview.py       # 外审核心引擎：10 条样例/秘密目录/别名投影/循环闭合/TXT·DOCX/字节扫描/映射还原
+│       ├── ext_service.py     # 外审服务层：授权/摘要/出具/导入/意见还原/漂移/取舍采用/撤权/角色塑形/种子
+│       ├── ext_routes.py      # /api/ext-review/* 路由（APIRouter）
+│       ├── ext_demo.py        # 全流程确定性演示编排（10 阶段 70 检查 + 对应矩阵）
+│       └── ext_verifier.py    # 外审自检入口（75 项 = 70 演示 + 5 附加），供 CLI 与 /verify
 └── frontend/
     ├── package.json / vite.config.ts / tsconfig.json / index.html
     └── src/
         ├── main.tsx / App.tsx / auth.tsx / api.ts / protocol.ts / download.ts / types.ts / styles.css
         ├── components/        # ui、DiffView、Toast
-        └── pages/             # Login Contracts Editor Review Inbox Compare Final Demo
+        └── pages/             # Login Contracts Editor Review Inbox Compare Final Demo ExtReview(受限外审)
 ```
 
 ---
@@ -261,10 +381,22 @@ cd frontend
 - 接受/定稿：`POST .../accept`（body 可带 `snapshot_id`）、`POST .../finalize`
 - 版本：`GET .../snapshots`、`GET /api/snapshots/{sid}`、`GET .../compare/{left}/{right}`
 - 自检：`POST /api/demo/reset`、`POST /api/demo/verify`、`POST /api/demo/scenario/{name}`
+- 受限外审（`/api/ext-review`，请求头同样为 `X-Account-Id`）：
+  `GET /overview`（按角色塑形：内部返回授权/文书/映射/意见/事件/风险面；顾问仅返回指定文书与本人意见）、
+  `GET /consultants`、`POST /summaries`（法务批准摘要）、`POST /authorizations`（法务建授权+逐条矩阵）、
+  `GET /authorizations/{id}`、`POST /authorizations/{id}/check`（引用闭合/循环/待补授权预检）、
+  `POST /authorizations/{id}/revoke`、`POST /docs`（按授权出具别名文书，含扫描/回读/落盘）、
+  `GET /docs/{doc_no}`（内部含私有映射；顾问按指定关系塑形，撤销后不返回产物正文）、
+  `GET /docs/{doc_no}/artifact`、`GET /docs/{doc_no}/download?fmt=json|txt|docx`、
+  `POST /docs/{doc_no}/import`（导入平台送达件回读）、`POST /import-file`（原始字节上传本地 JSON 核验）、
+  `POST /docs/{doc_no}/opinions`（顾问提交锚点意见并按本次映射还原）、
+  `GET /opinions?doc_no=`、`GET /opinions/{oid}`、
+  `POST /opinions/{oid}/triage`（经办取舍+候选文本）、`POST /opinions/{oid}/apply-candidate`（写入工作稿）、
+  `GET /events`、`POST /demo/reset`、`POST /demo/run`（70 项全流程报告）、`POST /verify`（75 项电池）。
 
-错误响应统一为 `{ok:false,error:{code,message,details}}`，典型状态码：401 未登录、403 角色越权/
-批准缺失、404 不存在、409 并发冲突/基线缺失/状态冲突/双方已接受、422 完整性阻断或原子应用失败
-（`details.problems` 列出全部问题）。
+错误响应统一为 `{ok:false,error:{code,message,details}}`；外审典型码：`EXT_ANCHOR_UNKNOWN/EXT_ALIAS_BYPASS/
+EXT_QUOTE_MISMATCH/EXT_NOT_DESIGNATED(403)/EXT_DOC_REVOKED/EXT_VALIDITY_EXPIRED(409)/
+EXT_NO_READY_CLAUSE/EXT_PRIVACY_SCAN_BLOCKED/EXT_FILE_PARSE/EXT_FILE_MISMATCH(422)`。
 
 ---
 

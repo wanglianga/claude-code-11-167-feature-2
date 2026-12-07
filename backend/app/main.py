@@ -19,6 +19,8 @@ from pydantic import BaseModel
 
 from . import services as S
 from .db import ACCOUNTS_SEED, PROJECT_ROOT, init_db
+from .extreview import ExtReviewError
+from .ext_routes import router as ext_router
 from .verifier import run_one, run_verification
 
 app = FastAPI(
@@ -32,6 +34,9 @@ app = FastAPI(
 @app.on_event("startup")
 def _startup() -> None:
     init_db(seed_story=True)
+    # 受限合同外审样例（10 条合同 + 法务授权 + ER-2026-0001 别名文书）幂等播种
+    from . import ext_service as ES
+    ES.ensure_ext_seed()
 
 
 # --------------------------------------------------------------------------- #
@@ -42,6 +47,16 @@ async def api_error_handler(_request: Request, exc: S.ApiError) -> JSONResponse:
     return JSONResponse(status_code=exc.status,
                        content={"ok": False, "error": {"code": exc.code, "message": exc.message,
                                                         "details": exc.details}})
+
+
+@app.exception_handler(ExtReviewError)
+async def ext_error_handler(_request: Request, exc: ExtReviewError) -> JSONResponse:
+    return JSONResponse(status_code=exc.status,
+                       content={"ok": False, "error": {"code": exc.code, "message": exc.message,
+                                                        "details": exc.details}})
+
+
+app.include_router(ext_router)
 
 
 # --------------------------------------------------------------------------- #

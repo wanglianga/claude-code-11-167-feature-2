@@ -21,6 +21,7 @@ ROLE_OFFICER = "officer"        # 采购经办（我方起草）
 ROLE_LEGAL = "legal"            # 法务（内部风险/意见私域）
 ROLE_APPROVER = "approver"      # 业务批准人（批准后才能正式回稿）
 ROLE_COUNTER = "counterparty"   # 对方模拟账号（本地收件模拟端）
+ROLE_COUNSEL = "counsel"        # 外部顾问（受限合同外审，本地模拟，不接真实律师服务）
 
 INTERNAL_ROLES = {ROLE_OFFICER, ROLE_LEGAL, ROLE_APPROVER}
 SIDE_BY_ROLE = {
@@ -50,6 +51,16 @@ ACCOUNTS_SEED = [
         "id": "acc_counter", "username": "counterparty", "password": "demo1234",
         "display_name": "陈慕白", "role": ROLE_COUNTER,
         "org": "宏基建设集团有限公司（对方 · 本地模拟收件端）",
+    },
+    {
+        "id": "acc_counsel_shen", "username": "counsel", "password": "demo1234",
+        "display_name": "沈砚秋", "role": ROLE_COUNSEL,
+        "org": "明衡律师事务所 · 外部法律顾问（受限外审 · 本地模拟）",
+    },
+    {
+        "id": "acc_counsel_gu", "username": "counsel2", "password": "demo1234",
+        "display_name": "顾清言", "role": ROLE_COUNSEL,
+        "org": "衡达律师事务所 · 外部法律顾问（受限外审 · 本地模拟）",
     },
 ]
 
@@ -241,6 +252,127 @@ CREATE TABLE IF NOT EXISTS final_contracts (
   finalized_by TEXT NOT NULL,
   finalized_at TEXT NOT NULL
 );
+-- ---------------------------------------------------------------------------
+-- 受限合同外审（别名编排协议 cc-ext-review-alias/1.0）
+-- 授权 / 逐条授权 / 法务批准摘要 / 外审文书（含私有映射）/ 顾问意见与还原 / 事件
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS ext_source_bundles (
+  contract_id TEXT PRIMARY KEY,
+  bundle_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ext_summaries (
+  id TEXT PRIMARY KEY,
+  contract_id TEXT NOT NULL,
+  code TEXT NOT NULL,
+  source_clause_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  approved_text TEXT NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT 'approved',
+  approved_by TEXT NOT NULL,
+  approved_at TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE (contract_id, code, version)
+);
+CREATE TABLE IF NOT EXISTS ext_authorizations (
+  id TEXT PRIMARY KEY,
+  auth_no TEXT UNIQUE NOT NULL,
+  contract_id TEXT NOT NULL,
+  consultant_id TEXT NOT NULL,
+  purpose TEXT NOT NULL,
+  comment_scopes_json TEXT NOT NULL,
+  valid_from TEXT NOT NULL,
+  valid_to TEXT NOT NULL,
+  protocol TEXT NOT NULL DEFAULT 'alias',
+  status TEXT NOT NULL DEFAULT 'approved',
+  scope_tag TEXT NOT NULL DEFAULT 'primary',
+  created_by TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  revoked_by TEXT,
+  revoked_at TEXT,
+  revoke_reason TEXT DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_ext_auth_contract ON ext_authorizations(contract_id);
+CREATE TABLE IF NOT EXISTS ext_auth_clauses (
+  id TEXT PRIMARY KEY,
+  authorization_id TEXT NOT NULL,
+  contract_id TEXT NOT NULL,
+  clause_id TEXT NOT NULL,
+  original_no INTEGER NOT NULL,
+  decision TEXT NOT NULL,
+  summary_id TEXT,
+  note TEXT NOT NULL DEFAULT '',
+  UNIQUE (authorization_id, clause_id)
+);
+CREATE INDEX IF NOT EXISTS idx_ext_authclauses_auth ON ext_auth_clauses(authorization_id);
+CREATE TABLE IF NOT EXISTS ext_review_docs (
+  id TEXT PRIMARY KEY,
+  doc_no TEXT UNIQUE NOT NULL,
+  contract_id TEXT NOT NULL,
+  authorization_id TEXT NOT NULL,
+  protocol TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'issued',
+  doc_seq INTEGER NOT NULL DEFAULT 1,
+  mapping_json TEXT NOT NULL,
+  artifact_json TEXT NOT NULL,
+  rendered_text TEXT NOT NULL,
+  docx_path TEXT NOT NULL DEFAULT '',
+  artifact_hash TEXT NOT NULL,
+  disclosure_json TEXT NOT NULL,
+  source_pins_json TEXT NOT NULL,
+  issued_by TEXT NOT NULL,
+  issued_at TEXT NOT NULL,
+  revoked_by TEXT,
+  revoked_at TEXT,
+  revoke_reason TEXT NOT NULL DEFAULT '',
+  download_count INTEGER NOT NULL DEFAULT 0,
+  last_download_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_ext_docs_contract ON ext_review_docs(contract_id);
+CREATE TABLE IF NOT EXISTS ext_opinions (
+  id TEXT PRIMARY KEY,
+  doc_id TEXT NOT NULL,
+  doc_no TEXT NOT NULL,
+  contract_id TEXT NOT NULL,
+  authorization_id TEXT NOT NULL,
+  consultant_id TEXT NOT NULL,
+  seq INTEGER NOT NULL,
+  anchor_kind TEXT NOT NULL,
+  external_no INTEGER,
+  alias_code TEXT,
+  quote TEXT NOT NULL DEFAULT '',
+  content TEXT NOT NULL,
+  suggested_text TEXT NOT NULL DEFAULT '',
+  return_file_json TEXT NOT NULL,
+  restoration_json TEXT NOT NULL,
+  quote_match INTEGER NOT NULL DEFAULT 1,
+  drift_json TEXT NOT NULL DEFAULT '{}',
+  late_after_scope INTEGER NOT NULL DEFAULT 0,
+  status TEXT NOT NULL DEFAULT 'submitted',
+  triage_decision TEXT NOT NULL DEFAULT '',
+  triage_by TEXT,
+  triage_at TEXT,
+  triage_note TEXT NOT NULL DEFAULT '',
+  candidate_json TEXT NOT NULL DEFAULT '{}',
+  applied_at TEXT,
+  applied_by TEXT,
+  applied_clause_id TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  UNIQUE (doc_id, seq)
+);
+CREATE INDEX IF NOT EXISTS idx_ext_opinions_doc ON ext_opinions(doc_id);
+CREATE TABLE IF NOT EXISTS ext_events (
+  id TEXT PRIMARY KEY,
+  contract_id TEXT NOT NULL,
+  doc_no TEXT NOT NULL DEFAULT '',
+  kind TEXT NOT NULL,
+  actor_id TEXT,
+  actor_role TEXT,
+  detail_json TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_ext_events_contract ON ext_events(contract_id, created_at);
 """
 
 

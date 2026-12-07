@@ -1,6 +1,6 @@
 // 前端与后端共享的松散类型（后端返回以 JSON 为准，这里只约束常用字段）
 
-export type Role = 'officer' | 'legal' | 'approver' | 'counterparty'
+export type Role = 'officer' | 'legal' | 'approver' | 'counterparty' | 'counsel'
 
 export interface Account {
   id: string

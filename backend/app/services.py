@@ -426,10 +426,22 @@ def reset_demo_data() -> dict[str, int]:
                                ("snapshots", "contract_id"), ("packages", "contract_id"),
                                ("acceptances", "contract_id"), ("rejections", "contract_id"),
                                ("facts", "contract_id"), ("inbox_state", "contract_id"),
-                               ("final_contracts", "contract_id")):
+                               ("final_contracts", "contract_id"),
+                               ("ext_source_bundles", "contract_id"),
+                               ("ext_summaries", "contract_id"),
+                               ("ext_authorizations", "contract_id"),
+                               ("ext_auth_clauses", "contract_id"),
+                               ("ext_review_docs", "contract_id"),
+                               ("ext_opinions", "contract_id"),
+                               ("ext_events", "contract_id")):
                 conn.execute(f"DELETE FROM {table} WHERE {col}=?", (cid,))
             conn.execute("DELETE FROM contracts WHERE id=?", (cid,))
         conn.commit()
+        # 外审生成的真实文件一并清理（数据目录内）
+        import shutil
+        from .extreview import EXT_FILES_DIR
+        if EXT_FILES_DIR.exists():
+            shutil.rmtree(EXT_FILES_DIR)
         return {"deleted_contracts": len(ids)}
     finally:
         conn.close()

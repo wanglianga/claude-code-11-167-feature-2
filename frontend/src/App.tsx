@@ -10,6 +10,7 @@ import Inbox from './pages/Inbox'
 import ComparePage from './pages/Compare'
 import FinalPage from './pages/Final'
 import DemoPage from './pages/Demo'
+import ExtReviewPage from './pages/ExtReview'
 import { Spinner } from './components/ui'
 
 function TopBar() {
@@ -28,6 +29,7 @@ function TopBar() {
       </div>
       <nav className="topnav">
         <NavLink to="/" end className={({ isActive }) => (isActive ? 'active' : '')}>合同工作台</NavLink>
+        <NavLink to="/ext" className={({ isActive }) => (isActive ? 'active' : '')}>受限合同外审</NavLink>
         <NavLink to="/demo" className={({ isActive }) => (isActive ? 'active' : '')}>演示与自检</NavLink>
       </nav>
       <div className="account-chip">
@@ -59,7 +61,26 @@ function InternalOnly({ children }: { children: React.ReactNode }) {
       </div>
     )
   }
+  if (account?.role === 'counsel') {
+    return (
+      <div className="main">
+        <div className="role-notice">
+          <h2>外部顾问请使用「受限合同外审 · 顾问工作台」</h2>
+          <p className="muted">顾问账号仅能查看法务指定给你的别名外审文书、导入实际文件并提交锚定外部条号的意见；不能进入内部起草/审核工作区，也无权直接修改正式合同。</p>
+          <div style={{ marginTop: 16 }}>
+            <Button onClick={() => navigate('/ext')}>前往受限外审顾问工作台</Button>
+          </div>
+        </div>
+      </div>
+    )
+  }
   return <>{children}</>
+}
+
+function HomeRoute() {
+  const { account } = useAuth()
+  if (account?.role === 'counsel') return <Navigate to="/ext" replace />
+  return <Contracts />
 }
 
 export default function App() {
@@ -70,7 +91,8 @@ export default function App() {
     <div className="app-shell">
       <TopBar />
       <Routes>
-        <Route path="/" element={<Contracts />} />
+        <Route path="/" element={<HomeRoute />} />
+        <Route path="/ext" element={<ExtReviewPage />} />
         <Route path="/demo" element={<DemoPage />} />
         <Route path="/contract/:cid/edit" element={<InternalOnly><Editor /></InternalOnly>} />
         <Route path="/contract/:cid/review" element={<InternalOnly><ReviewPage /></InternalOnly>} />

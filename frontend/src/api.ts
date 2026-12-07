@@ -132,4 +132,63 @@ export const api = {
   demoReset: () => request('POST', '/api/demo/reset', {}),
   demoVerify: () => request<any>('POST', '/api/demo/verify', {}),
   demoScenario: (name: string) => request<any>('POST', `/api/demo/scenario/${name}`, {}),
+
+  // ---------------- 受限合同外审（别名编排 cc-ext-review-alias/1.0） ----------------
+  extOverview: () => request<any>('GET', '/api/ext-review/overview'),
+  extConsultants: () => request<{ consultants: any[] }>('GET', '/api/ext-review/consultants'),
+  extCreateSummary: (body: any) => request<any>('POST', '/api/ext-review/summaries', body),
+  extCreateAuth: (body: any) => request<any>('POST', '/api/ext-review/authorizations', body),
+  extAuthDetail: (id: string) => request<any>('GET', `/api/ext-review/authorizations/${id}`),
+  extCheckAuth: (id: string) => request<any>('POST', `/api/ext-review/authorizations/${id}/check`, {}),
+  extRevokeAuth: (id: string, reason: string) =>
+    request<any>('POST', `/api/ext-review/authorizations/${id}/revoke`, { reason }),
+  extIssueDoc: (authorizationId: string) =>
+    request<any>('POST', '/api/ext-review/docs', { authorization_id: authorizationId }),
+  extDoc: (docNo: string) => request<any>('GET', `/api/ext-review/docs/${encodeURIComponent(docNo)}`),
+  extArtifact: (docNo: string) =>
+    request<any>('GET', `/api/ext-review/docs/${encodeURIComponent(docNo)}/artifact`),
+  extImportDelivered: (docNo: string) =>
+    request<any>('POST', `/api/ext-review/docs/${encodeURIComponent(docNo)}/import`, {}),
+  extSubmitOpinion: (docNo: string, body: any) =>
+    request<any>('POST', `/api/ext-review/docs/${encodeURIComponent(docNo)}/opinions`, body),
+  extOpinions: (docNo?: string) =>
+    request<{ opinions: any[] }>('GET',
+      `/api/ext-review/opinions${docNo ? `?doc_no=${encodeURIComponent(docNo)}` : ''}`),
+  extOpinion: (oid: string) => request<any>('GET', `/api/ext-review/opinions/${oid}`),
+  extTriage: (oid: string, body: any) =>
+    request<any>('POST', `/api/ext-review/opinions/${oid}/triage`, body),
+  extApplyCandidate: (oid: string) =>
+    request<any>('POST', `/api/ext-review/opinions/${oid}/apply-candidate`, {}),
+  extEvents: () => request<{ events: any[] }>('GET', '/api/ext-review/events'),
+  extDemoReset: () => request<any>('POST', '/api/ext-review/demo/reset', {}),
+  extDemoRun: () => request<any>('POST', '/api/ext-review/demo/run', {}),
+  extVerify: () => request<any>('POST', '/api/ext-review/verify', {}),
+
+  async extDownloadBlob(docNo: string, fmt: 'json' | 'txt' | 'docx'): Promise<Blob> {
+    const headers: Record<string, string> = { Accept: '*/*' }
+    const accountId = getStoredAccountId()
+    if (accountId) headers['X-Account-Id'] = accountId
+    const resp = await fetch(`/api/ext-review/docs/${encodeURIComponent(docNo)}/download?fmt=${fmt}`, { headers })
+    if (!resp.ok) {
+      let msg = `下载失败（${resp.status}）`
+      try { const j = await resp.json(); msg = j?.error?.message || msg } catch { /* ignore */ }
+      throw new Error(msg)
+    }
+    return resp.blob()
+  },
+
+  async extUploadFile(file: File): Promise<any> {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json', Accept: 'application/json' }
+    const accountId = getStoredAccountId()
+    if (accountId) headers['X-Account-Id'] = accountId
+    const resp = await fetch('/api/ext-review/import-file', { method: 'POST', headers, body: file })
+    const text = await resp.text()
+    let data: any = null
+    try { data = text ? JSON.parse(text) : null } catch { data = { _raw: text } }
+    if (!resp.ok) {
+      throw new ApiClientError(resp.status, data?.error?.code || `HTTP_${resp.status}`,
+        data?.error?.message || `导入失败（${resp.status}）`, data?.error?.details)
+    }
+    return data
+  },
 }

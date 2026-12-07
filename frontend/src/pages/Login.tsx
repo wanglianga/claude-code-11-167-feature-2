@@ -10,6 +10,8 @@ const DEMO_ACCOUNTS: { username: string; password: string; name: string; role: s
   { username: 'legal', password: 'demo1234', name: '李慎言 · 法务', role: '内部风险私域', org: '华晟建设 · 法务部', color: '#6d28d9' },
   { username: 'approver', password: 'demo1234', name: '赵宏图 · 业务批准人', role: '批准后才发正式稿', org: '华晟建设 · 工程管理中心', color: '#15803d' },
   { username: 'counterparty', password: 'demo1234', name: '陈慕白 · 对方模拟', role: '收件/回稿/接受/拒绝', org: '宏基建设集团（本地模拟端）', color: '#b45309' },
+  { username: 'counsel', password: 'demo1234', name: '沈砚秋 · 外部顾问', role: '受限外审·顾问端', org: '明衡律师事务所（本地模拟）', color: '#0f766e' },
+  { username: 'counsel2', password: 'demo1234', name: '顾清言 · 外部顾问', role: '未被指定则不可见', org: '衡达律师事务所（本地模拟）', color: '#0e7490' },
 ]
 
 export default function Login() {
